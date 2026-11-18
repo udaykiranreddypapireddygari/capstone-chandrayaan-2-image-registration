@@ -1,0 +1,104 @@
+
+
+
+# ---------------------------------------------------------------------------
+# 6. MAIN PROGRAM
+# ---------------------------------------------------------------------------
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Phase 1: Load lunar images and read XML metadata."
+    )
+    parser.add_argument(
+        "--data-dir",
+        type=Path,
+        default=DEFAULT_DATA_DIR,
+        help="Path to the extracted data_for_sih_2026 folder.",
+    )
+
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument(
+        "--pair",
+        type=int,
+        default=1,
+        help="Process one pair by its 1-based number (default: 1).",
+    )
+    selection.add_argument(
+        "--all",
+        action="store_true",
+        help="Process all discovered OHRC and IIRS pairs.",
+    )
+
+    parser.add_argument(
+        "--no-display",
+        action="store_true",
+        help="Do not open image preview windows.",
+    )
+
+    args = parser.parse_args()
+
+    print("\nPHASE 1 — PROJECT SETUP AND DATA LOADING")
+    print(f"OpenCV version: {cv2.__version__}")
+    print(f"NumPy version:  {np.__version__}")
+    print(f"Pandas version: {pd.__version__}")
+    print(f"Data directory:{args.data_dir.resolve()}")
+
+    try:
+        pairs = discover_pairs(args.data_dir)
+    except FileNotFoundError as error:
+        print(f"\nERROR: {error}")
+        sys.exit(1)
+
+    if not pairs:
+        print("No image pairs were found. Check the data folder structure.")
+        sys.exit(1)
+
+    print(f"\nDiscovered {len(pairs)} image pair(s):")
+    for index, pair in enumerate(pairs, start=1):
+        print(f"  {index}. [{pair['sensor']}] {pair['pair_name']}")
+
+    if args.all:
+        selected_pairs = pairs
+    else:
+        if args.pair < 1 or args.pair > len(pairs):
+            print(f"\nInvalid pair number. Choose a number from 1 to {len(pairs)}.")
+            sys.exit(1)
+        selected_pairs = [pairs[args.pair - 1]]
+
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+
+    records = []
+    for pair in selected_pairs:
+        records.append(
+            process_pair(pair, show_images=not args.no_display)
+        )
+
+    report_path = OUTPUT_DIR / "phase1_loading_report.csv"
+    report = pd.DataFrame(records)
+    report.to_csv(report_path, index=False)
+
+    print("\n" + "=" * 90)
+    print("PHASE 1 SUMMARY")
+    print("=" * 90)
+    print(f"Pairs processed: {len(records)}")
+    print(
+        "Source images loaded: "
+        f"{sum(row['source_load_status'] == 'Loaded successfully' for row in records)}"
+        f"/{len(records)}"
+    )
+    print(
+        "Reference images loaded: "
+        f"{sum(row['reference_load_status'] == 'Loaded successfully' for row in records)}"
+        f"/{len(records)}"
+    )
+    print(
+        "XML files parsed: "
+        f"{sum(row['xml_status'] == 'Successfully parsed' for row in records)}"
+        f"/{len(records)}"
+    )
+    print(f"\nCSV report saved to: {report_path.resolve()}")
+    print("\nPhase 1 loading and metadata inspection finished.")
+
+
+if __name__ == "__main__":
+    main()
