@@ -1,532 +1,313 @@
 
+
+import csv
+import sys
 from pathlib import Path
-import cv2
-import numpy as np
-import pandas as pd
-import matplotlib.pyplot as plt
-import xml.etree.ElementTree as ET
 
+# Add the capstone root directory to Python's import path
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(PROJECT_ROOT))
 
-# ============================================================
-# 1. PROJECT PATH CONFIGURATION
-# ============================================================
+from src.common.config import DATA_DIR, OUTPUT_DIR, IMAGE_EXTENSIONS
 
-# Current file:
-# capstone/src/phase1_setup/phase1_data_loading.py
+from src.common.image_utils import (
+    load_image,
+    image_statistics,
+    display_pair
+)
 
-PROJECT_DIR = Path(__file__).resolve().parents[2]
+from src.common.xml_utils import read_metadata
 
-DATA_DIR = PROJECT_DIR / "data_for_sih_2026"
-OUTPUT_DIR = PROJECT_DIR / "outputs"
+# --------------------------------------------------
+# 1. IDENTIFY SOURCE AND REFERENCE IMAGES
+# --------------------------------------------------
 
-OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+def identify_image(image_path):
 
-IMAGE_EXTENSIONS = {".tif", ".tiff", ".png", ".jpg", ".jpeg"}
+    name = image_path.stem.lower()
 
+    suffixes = [
+        ("_source_correctly_aligned_at_5m", "source"),
+        ("_reference_at_5m", "reference"),
+        ("_source", "source"),
+        ("_reference", "reference")
+    ]
 
-# ============================================================
-# 2. FIND IMAGE FILES
-# ============================================================
+    for suffix, role in suffixes:
 
-def get_image_files(folder):
-
-    if not folder.exists():
-        print("Folder not found:", folder)
-        return []
-
-    return sorted([
-        file for file in folder.rglob("*")
-        if file.is_file()
-        and file.suffix.lower() in IMAGE_EXTENSIONS
-    ])
-
-
-# ============================================================
-# 3. IDENTIFY SOURCE AND REFERENCE IMAGES
-# ============================================================
-
-def identify_image(filename):
-
-    name = Path(filename).stem.lower()
-
-    # OHRC source
-    if name.endswith("_source_correctly_aligned_at_5m"):
-        key = name[:-len("_source_correctly_aligned_at_5m")]
-        return key, "source"
-
-    # OHRC reference
-    if name.endswith("_reference_at_5m"):
-        key = name[:-len("_reference_at_5m")]
-        return key, "reference"
-
-    # IIRS source
-    if name.endswith("_source"):
-        key = name[:-len("_source")]
-        return key, "source"
-
-    # IIRS reference
-    if name.endswith("_reference"):
-        key = name[:-len("_reference")]
-        return key, "reference"
+        if name.endswith(suffix):
+            pair_key = name[:-len(suffix)]
+            return pair_key, role
 
     return None, None
 
 
-# ============================================================
-# 4. MATCH SOURCE AND REFERENCE IMAGES
-# ============================================================
+# --------------------------------------------------
+# 2. FIND IMAGE PAIRS
+# --------------------------------------------------
 
-def get_image_pairs(folder):
+def get_image_pairs(modality_folder):
 
-    image_files = get_image_files(folder)
+    sources = {}
+    references = {}
 
-    source_images = {}
-    reference_images = {}
+    for file_path in modality_folder.rglob("*"):
 
-    for file in image_files:
-
-        key, image_type = identify_image(file.name)
-
-        if key is None:
+        if not file_path.is_file():
             continue
 
-        if image_type == "source":
-            source_images[key] = file
+        if file_path.suffix.lower() not in IMAGE_EXTENSIONS:
+            continue
 
-        elif image_type == "reference":
-            reference_images[key] = file
+        pair_key, role = identify_image(file_path)
+
+        if role == "source":
+            sources[pair_key] = file_path
+
+        elif role == "reference":
+            references[pair_key] = file_path
 
     pairs = []
 
-    for key in sorted(source_images.keys()):
+    for pair_key in sorted(sources.keys()):
 
-        if key in reference_images:
+        if pair_key in references:
 
             pairs.append({
-                "key": key,
-                "source": source_images[key],
-                "reference": reference_images[key]
+                "key": pair_key,
+                "source": sources[pair_key],
+                "reference": references[pair_key]
             })
 
-    print("\n" + "-" * 60)
-    print("DATASET:", folder.name.upper())
-    print("-" * 60)
+        else:
+            print(f"WARNING: Reference image missing for {pair_key}")
 
-    print("Images discovered:", len(image_files))
-    print("Source images:", len(source_images))
-    print("Reference images:", len(reference_images))
-    print("Matched pairs:", len(pairs))
+    for pair_key in references:
+
+        if pair_key not in sources:
+            print(f"WARNING: Source image missing for {pair_key}")
 
     return pairs
 
 
-# ============================================================
-# 5. LOAD IMAGE
-# ============================================================
+# --------------------------------------------------
+# 3. FIND MATCHING XML FILE
+# --------------------------------------------------
 
-def load_image(image_path):
+def find_xml_file(modality_folder, pair_key):
 
-    image = cv2.imread(
-        str(image_path),
-        cv2.IMREAD_UNCHANGED
-    )
+    for xml_path in modality_folder.rglob("*.xml"):
 
-    if image is None:
-        raise ValueError(
-            f"Unable to load image: {image_path}"
-        )
-
-    return image
-
-
-# ============================================================
-# 6. CALCULATE IMAGE STATISTICS
-# ============================================================
-
-def image_statistics(image):
-
-    finite_values = image[np.isfinite(image)]
-
-    if finite_values.size == 0:
-        raise ValueError("Image contains no valid pixel values.")
-
-    return {
-        "height": image.shape[0],
-        "width": image.shape[1],
-        "shape": str(image.shape),
-        "dtype": str(image.dtype),
-        "min": float(np.min(finite_values)),
-        "max": float(np.max(finite_values)),
-        "mean": float(np.mean(finite_values))
-    }
-
-
-# ============================================================
-# 7. FIND MATCHING XML FILE
-# ============================================================
-
-def find_xml_file(folder, image_key):
-
-    for xml_file in folder.rglob("*.xml"):
-
-        if xml_file.stem.lower() == image_key.lower():
-            return xml_file
+        if xml_path.stem.lower() == pair_key.lower():
+            return xml_path
 
     return None
 
 
-# ============================================================
-# 8. READ XML METADATA
-# ============================================================
+# --------------------------------------------------
+# 4. GET METADATA VALUE
+# --------------------------------------------------
 
-def read_metadata(xml_path):
+def get_metadata_value(metadata, possible_names):
 
-    if xml_path is None:
-        return {}
+    for name in possible_names:
 
-    try:
+        for key, value in metadata.items():
 
-        tree = ET.parse(xml_path)
-        root = tree.getroot()
+            if key.lower() == name.lower():
+                return value
 
-        metadata = {}
-
-        for element in root.iter():
-
-            if element.text and element.text.strip():
-
-                tag = element.tag.split("}")[-1]
-
-                metadata[tag] = element.text.strip()
-
-        return metadata
-
-    except Exception as error:
-
-        print("XML reading error:", error)
-        return {}
+    return "Not Available"
 
 
-# ============================================================
-# 9. EXTRACT IMPORTANT SOURCE METADATA
-# ============================================================
-
-def get_important_metadata(metadata):
-
-    return {
-        "Sun Azimuth": metadata.get(
-            "Sun_azimuth_in_degree", "Not available"
-        ),
-
-        "Sun Elevation": metadata.get(
-            "Sun_elevation_in_degree", "Not available"
-        ),
-
-        "Incidence Angle": metadata.get(
-            "Solar_incidence_angle_in_degree", "Not available"
-        ),
-
-        "Resolution": metadata.get(
-            "Resolution_in_meter", "Not available"
-        )
-    }
-
-
-# ============================================================
-# 10. PREPARE IMAGE FOR DISPLAY
-# ============================================================
-
-def prepare_display(image):
-
-    # Color image conversion: OpenCV BGR to Matplotlib RGB
-    if image.ndim == 3:
-
-        if image.shape[2] == 3:
-            return cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
-
-        elif image.shape[2] == 4:
-            return cv2.cvtColor(image, cv2.COLOR_BGRA2RGBA)
-
-        else:
-            return image
-
-    # Normalize floating-point images for visualization
-    if image.dtype in (np.float32, np.float64):
-
-        finite_values = image[np.isfinite(image)]
-
-        if finite_values.size == 0:
-            return np.zeros(image.shape, dtype=np.uint8)
-
-        low = np.percentile(finite_values, 1)
-        high = np.percentile(finite_values, 99)
-
-        if high <= low:
-            return np.zeros(image.shape, dtype=np.uint8)
-
-        display_image = (
-            (image - low) / (high - low)
-        )
-
-        display_image = np.clip(
-            display_image, 0, 1
-        )
-
-        return np.nan_to_num(display_image)
-
-    return image
-
-
-# ============================================================
-# 11. DISPLAY ONE IMAGE PAIR
-# ============================================================
-
-def display_pair(
-    modality,
-    source,
-    reference,
-    source_path,
-    reference_path,
-    source_stats,
-    reference_stats,
-    metadata,
-    pair_number
-):
-
-    source_display = prepare_display(source)
-    reference_display = prepare_display(reference)
-
-    fig, axes = plt.subplots(
-        1, 2,
-        figsize=(18, 10)
-    )
-
-    # --------------------------------------------------------
-    # SOURCE IMAGE
-    # --------------------------------------------------------
-
-    axes[0].imshow(
-        source_display,
-        cmap="gray"
-    )
-
-    axes[0].set_title(
-        "SOURCE IMAGE\n"
-        f"Sensor: {modality.upper()}\n"
-        f"File: {source_path.name}\n"
-        f"Dimensions: {source_stats['width']} x "
-        f"{source_stats['height']}\n"
-        f"Data type: {source_stats['dtype']}\n"
-        f"Min: {source_stats['min']:.2f} | "
-        f"Max: {source_stats['max']:.2f} | "
-        f"Mean: {source_stats['mean']:.2f}",
-        fontsize=9,
-        fontweight="bold"
-    )
-
-    axes[0].axis("off")
-
-    # --------------------------------------------------------
-    # REFERENCE IMAGE
-    # --------------------------------------------------------
-
-    axes[1].imshow(
-        reference_display,
-        cmap="gray"
-    )
-
-    axes[1].set_title(
-        "REFERENCE IMAGE\n"
-        "Sensor: LRO (reference product)\n"
-        f"File: {reference_path.name}\n"
-        f"Dimensions: {reference_stats['width']} x "
-        f"{reference_stats['height']}\n"
-        f"Data type: {reference_stats['dtype']}\n"
-        f"Min: {reference_stats['min']:.2f} | "
-        f"Max: {reference_stats['max']:.2f} | "
-        f"Mean: {reference_stats['mean']:.2f}",
-        fontsize=9,
-        fontweight="bold"
-    )
-
-    axes[1].axis("off")
-
-    # --------------------------------------------------------
-    # SOURCE XML METADATA
-    # --------------------------------------------------------
-
-    important = get_important_metadata(metadata)
-
-    metadata_text = (
-        "SOURCE XML METADATA\n\n"
-        f"Sun Azimuth: {important['Sun Azimuth']}°     |     "
-        f"Sun Elevation: {important['Sun Elevation']}°\n"
-        f"Incidence Angle: {important['Incidence Angle']}°     |     "
-        f"Resolution: {important['Resolution']} m"
-    )
-
-    fig.suptitle(
-        f"{modality.upper()} - LUNAR IMAGE PAIR {pair_number}",
-        fontsize=17,
-        fontweight="bold"
-    )
-
-    fig.text(
-        0.5,
-        0.035,
-        metadata_text,
-        ha="center",
-        fontsize=11,
-        fontweight="bold"
-    )
-
-    plt.tight_layout(
-        rect=[0, 0.15, 1, 0.90]
-    )
-
-    # --------------------------------------------------------
-    # SAVE FIGURE
-    # --------------------------------------------------------
-
-    figure_path = (
-        OUTPUT_DIR /
-        f"{modality.lower()}_pair_{pair_number}_inspection.png"
-    )
-
-    plt.savefig(
-        figure_path,
-        dpi=150,
-        bbox_inches="tight"
-    )
-
-    print("\nInspection image saved:", figure_path)
-
-    # Show one pair and wait until the window is closed
-    plt.show(block=True)
-
-    plt.close(fig)
-
-
-# ============================================================
-# 12. PROCESS ONE PAIR
-# ============================================================
+# --------------------------------------------------
+# 5. PROCESS ONE IMAGE PAIR
+# --------------------------------------------------
 
 def process_pair(pair, modality, pair_number):
-
-    print("\n" + "=" * 65)
-    print(f"PROCESSING {modality.upper()} - PAIR {pair_number}")
-    print("=" * 65)
 
     source_path = pair["source"]
     reference_path = pair["reference"]
 
-    print("\nSOURCE FILE:", source_path.name)
-    print("REFERENCE FILE:", reference_path.name)
+    print("\n" + "=" * 65)
+    print(f"PROCESSING PAIR {pair_number}")
+    print(f"MODALITY: {modality.upper()}")
+    print("=" * 65)
 
-    # Load source and reference images
-    source = load_image(source_path)
-    reference = load_image(reference_path)
+    # Load source image
+    source_image = load_image(source_path)
 
-    # Calculate statistics
-    source_stats = image_statistics(source)
-    reference_stats = image_statistics(reference)
+    # Load reference image
+    reference_image = load_image(reference_path)
 
-    print("\nSOURCE IMAGE STATISTICS")
-    print(source_stats)
-
-    print("\nREFERENCE IMAGE STATISTICS")
-    print(reference_stats)
-
-    # Find XML using the source/reference pair key
-    modality_folder = DATA_DIR / modality
-
+    # Find matching XML
     xml_path = find_xml_file(
-        modality_folder,
+        DATA_DIR / modality,
         pair["key"]
     )
 
-    metadata = read_metadata(xml_path)
-
-    if xml_path:
-        print("\nXML FILE:", xml_path.name)
+    # Read XML metadata
+    if xml_path is not None:
+        metadata = read_metadata(xml_path)
+        xml_name = xml_path.name
     else:
-        print("\nXML FILE NOT FOUND")
+        metadata = {}
+        xml_name = "Not Found"
 
-    important = get_important_metadata(metadata)
+        print("WARNING: Matching XML file not found.")
+
+    # Calculate image statistics
+    source_stats = image_statistics(source_image)
+    reference_stats = image_statistics(reference_image)
+
+    # Display information in terminal
+    print("\nSOURCE IMAGE")
+    print("Filename:", source_path.name)
+    print("Shape:", source_image.shape)
+    print("Data type:", source_image.dtype)
+    print("Statistics:", source_stats)
+
+    print("\nREFERENCE IMAGE - LRO")
+    print("Filename:", reference_path.name)
+    print("Shape:", reference_image.shape)
+    print("Data type:", reference_image.dtype)
+    print("Statistics:", reference_stats)
 
     print("\nSOURCE XML METADATA")
+    print("XML File:", xml_name)
 
-    for key, value in important.items():
-        print(f"{key}: {value}")
-
-    # Display current pair
-    display_pair(
-        modality,
-        source,
-        reference,
-        source_path,
-        reference_path,
-        source_stats,
-        reference_stats,
-        metadata,
-        pair_number
+    print(
+        "Sun Azimuth:",
+        get_metadata_value(
+            metadata,
+            ["Sun_azimuth_in_degree"]
+        )
     )
 
-    # Return report information
-    return {
-        "Modality": modality.upper(),
-        "Pair": pair["key"],
+    print(
+        "Sun Elevation:",
+        get_metadata_value(
+            metadata,
+            ["Sun_elevation_in_degree"]
+        )
+    )
 
-        "Source_File": source_path.name,
-        "Reference_File": reference_path.name,
-        "XML_File": xml_path.name if xml_path else "Not found",
+    print(
+        "Incidence Angle:",
+        get_metadata_value(
+            metadata,
+            ["Solar_incidence_angle_in_degree"]
+        )
+    )
 
-        "Source_Shape": source_stats["shape"],
-        "Reference_Shape": reference_stats["shape"],
+    print(
+        "Resolution:",
+        get_metadata_value(
+            metadata,
+            ["Resolution_in_meter"]
+        )
+    )
 
-        "Source_Dtype": source_stats["dtype"],
-        "Reference_Dtype": reference_stats["dtype"],
+    # Display source and reference together
+    display_pair(
+        source_image,
+        reference_image,
+        f"SOURCE IMAGE\n{source_path.name}",
+        reference_path.name,
+        metadata,
+        f"{modality.upper()} - LUNAR IMAGE PAIR {pair_number}"
+    )
 
-        "Source_Min": source_stats["min"],
-        "Source_Max": source_stats["max"],
-        "Source_Mean": source_stats["mean"],
+    # Prepare report information
+    report = {
+        "pair_number": pair_number,
+        "modality": modality.upper(),
+        "pair_key": pair["key"],
+        "source_filename": source_path.name,
+        "reference_filename": reference_path.name,
+        "xml_filename": xml_name,
 
-        "Reference_Min": reference_stats["min"],
-        "Reference_Max": reference_stats["max"],
-        "Reference_Mean": reference_stats["mean"],
+        "source_shape": str(source_image.shape),
+        "source_dtype": str(source_image.dtype),
+        "source_min": source_stats["min"],
+        "source_max": source_stats["max"],
+        "source_mean": source_stats["mean"],
 
-        "Sun_Azimuth": important["Sun Azimuth"],
-        "Sun_Elevation": important["Sun Elevation"],
-        "Incidence_Angle": important["Incidence Angle"],
-        "Resolution": important["Resolution"]
+        "reference_shape": str(reference_image.shape),
+        "reference_dtype": str(reference_image.dtype),
+        "reference_min": reference_stats["min"],
+        "reference_max": reference_stats["max"],
+        "reference_mean": reference_stats["mean"],
+
+        "sun_azimuth": get_metadata_value(
+            metadata, ["Sun_azimuth_in_degree"]
+        ),
+
+        "sun_elevation": get_metadata_value(
+            metadata, ["Sun_elevation_in_degree"]
+        ),
+
+        "incidence_angle": get_metadata_value(
+            metadata, ["Solar_incidence_angle_in_degree"]
+        ),
+
+        "resolution": get_metadata_value(
+            metadata, ["Resolution_in_meter"]
+        )
     }
 
+    return report
 
-# ============================================================
-# 13. MAIN PROGRAM
-# ============================================================
+
+# --------------------------------------------------
+# 6. SAVE PHASE 1 REPORT
+# --------------------------------------------------
+
+def save_report(reports):
+
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+
+    report_path = OUTPUT_DIR / "phase1_loading_report.csv"
+
+    if not reports:
+        print("\nNo reports available to save.")
+        return
+
+    with open(
+        report_path,
+        "w",
+        newline="",
+        encoding="utf-8"
+    ) as csv_file:
+
+        writer = csv.DictWriter(
+            csv_file,
+            fieldnames=reports[0].keys()
+        )
+
+        writer.writeheader()
+        writer.writerows(reports)
+
+    print("\nReport saved successfully:")
+    print(report_path)
+
+
+# --------------------------------------------------
+# 7. MAIN FUNCTION
+# --------------------------------------------------
 
 def main():
 
-    print("\n" + "=" * 65)
-    print("LUNAR IMAGE REGISTRATION PROJECT")
-    print("PHASE 1 - DATA LOADING AND INSPECTION")
-    print("=" * 65)
+    print("\n============================================")
+    print("LUNAR IMAGE DATA LOADING - PHASE 1")
+    print("============================================")
 
-    print("\nProject directory:", PROJECT_DIR)
-    print("Dataset directory:", DATA_DIR)
-    print("Output directory:", OUTPUT_DIR)
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
-    if not DATA_DIR.exists():
-
-        print("\nERROR: Dataset folder not found!")
-        return
-
-    all_reports = []
-    pair_number = 0
-
-    # Process IIRS first, then OHRC
     modalities = ["IIRS", "ohrc"]
+
+    reports = []
+    pair_number = 0
 
     for modality in modalities:
 
@@ -534,14 +315,20 @@ def main():
 
         if not modality_folder.exists():
 
-            print("\nWARNING: Folder not found:", modality_folder)
+            print(
+                f"\nWARNING: Dataset folder not found: "
+                f"{modality_folder}"
+            )
+
             continue
+
+        print("\n--------------------------------------------")
+        print(f"SCANNING {modality.upper()} DATASET")
+        print("--------------------------------------------")
 
         pairs = get_image_pairs(modality_folder)
 
-        if not pairs:
-            print("No matching pairs found in", modality)
-            continue
+        print(f"Matched image pairs: {len(pairs)}")
 
         for pair in pairs:
 
@@ -555,62 +342,31 @@ def main():
                     pair_number
                 )
 
-                all_reports.append(report)
+                reports.append(report)
 
             except Exception as error:
 
-                print("\nERROR PROCESSING IMAGE PAIR")
-                print("Pair:", pair["key"])
-                print("Reason:", error)
+                print(
+                    f"\nERROR processing pair {pair['key']}: "
+                    f"{error}"
+                )
 
-    # --------------------------------------------------------
-    # SAVE FINAL CSV REPORT
-    # --------------------------------------------------------
+    # Save CSV report
+    save_report(reports)
 
-    if all_reports:
+    print("\n============================================")
+    print("PHASE 1 COMPLETED")
+    print("============================================")
 
-        report_df = pd.DataFrame(all_reports)
+    print("Total pairs processed:", len(reports))
+    print("Total pairs found:", pair_number)
 
-        report_path = (
-            OUTPUT_DIR / "phase1_loading_report.csv"
-        )
-
-        report_df.to_csv(
-            report_path,
-            index=False
-        )
-
-        print("\n" + "=" * 65)
-        print("PHASE 1 FINAL SUMMARY")
-        print("=" * 65)
-
-        print("Successfully processed pairs:", len(all_reports))
-        print("Report saved:", report_path)
-
-        print("\nFINAL REPORT")
-
-        print(
-            report_df[
-                [
-                    "Modality",
-                    "Pair",
-                    "Source_Dtype",
-                    "Reference_Dtype",
-                    "Incidence_Angle"
-                ]
-            ].to_string(index=False)
-        )
-
-    else:
-
-        print("\nNo image pairs were successfully processed.")
-
-    print("\nPHASE 1 COMPLETED")
+    print("\nCheck the outputs folder for the CSV report.")
 
 
-# ============================================================
-# 14. EXECUTE PROGRAM
-# ============================================================
+# --------------------------------------------------
+# 8. RUN PROGRAM
+# --------------------------------------------------
 
 if __name__ == "__main__":
     main()
