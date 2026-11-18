@@ -1,0 +1,117 @@
+     1.            METROPT-3 DATA
+                       │
+                       ▼
+                ┌─────────────┐
+                │ Data Input  │
+                └──────┬──────┘
+                       │
+                       ▼
+                Data Preprocessing
+                       │
+                       ▼
+             Time-Series Feature
+                Engineering
+                       │
+                       ▼
+              ┌────────────────┐
+              │ Replay Engine  │
+              │                │
+              │ Historical data │
+              │ → live stream   │
+              └───────┬────────┘
+                      │
+                      ▼
+             Anomaly Detection
+                      │
+                      ▼
+             Failure Prediction
+                      │
+                      ▼
+             Failure Probability
+                      │
+                      ▼
+              Explainable AI
+                  (SHAP)
+                      │
+                      ▼
+                Risk Scoring
+                      │
+                      ▼
+          ┌──────────────────────┐
+          │ Maintenance Decision │
+          │       Engine         │
+          └──────────┬───────────┘
+                     │
+          ┌──────────┼───────────┐
+          ▼          ▼           ▼
+       Monitor    Schedule     Urgent
+                  Inspection   Maintenance
+                     │
+                     ▼
+                 Dashboard
+
+
+
+
+2.                 METROPT-3 DATA
+                       │
+                       ▼
+                Data Preprocessing
+                       │
+                       ▼
+                ┌─────────────┐
+                │ Replay      │
+                │ Engine      │
+                │             │
+                │ Data → live │
+                └──────┬──────┘
+                       │
+                       ▼
+                Sensor Health
+                   Analysis
+                       │
+                       ▼
+              Is sensor reliable?
+                  /          \
+                YES           NO
+                 │             │
+                 │             ▼
+                 │       Identify faulty
+                 │          sensor
+                 │             │
+                 │             ▼
+                 │       Estimate/
+                 │       reconstruct
+                 │        sensor data
+                 │             │
+                 │             ▼
+                 │       Validate recovery
+                 │             │
+                 └───────┬─────┘
+                         │
+                         ▼
+                Recovered / Valid
+                    Sensor Data
+                         │
+                         ▼
+                 Anomaly Detection
+                         │
+                         ▼
+                 Failure Prediction
+                         │
+                         ▼
+                 Explainable AI
+                         │
+                         ▼
+                    Risk Score
+                         │
+                         ▼
+              Maintenance Decision
+                         │
+              ┌──────────┼──────────┐
+              ▼          ▼          ▼
+           Monitor    Schedule    Urgent
+                       Repair
+                         │
+                         ▼
+                     Dashboard
