@@ -1,0 +1,36 @@
+{
+    "pair_key": "ohrxxd18cho2436502nnnn25039175231280_v2_1_01",
+    "modality": "ohrc",
+    "source_file": "OHRXXD18CHO2436502NNNN25039175231280_V2_1_01_source_correctly_aligned_at_5m.tif",
+    "reference_file": "OHRXXD18CHO2436502NNNN25039175231280_V2_1_01_reference_at_5m.tif",
+    "source_orig_shape": [
+        5059,
+        648
+    ],
+    "source_orig_dtype": "uint8",
+    "reference_orig_shape": [
+        6279,
+        2593
+    ],
+    "reference_orig_dtype": "uint8",
+    "region_info": {
+        "source_original_size": [
+            648,
+            5059
+        ],
+        "reference_original_size": [
+            2593,
+            6279
+        ],
+        "source_prepared_size": [
+            648,
+            5059
+        ],
+        "reference_prepared_size": [
+            2593,
+            6279
+        ],
+        "scale_src": 1.0,
+        "scale_ref": 1.0
+    }
+}

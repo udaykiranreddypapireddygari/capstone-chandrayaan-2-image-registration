@@ -1,0 +1,36 @@
+{
+    "pair_key": "iirxxd32cho1519402nnnn23022110758606_v1_1_01",
+    "modality": "IIRS",
+    "source_file": "IIRXXD32CHO1519402NNNN23022110758606_V1_1_01_source.tif",
+    "reference_file": "IIRXXD32CHO1519402NNNN23022110758606_V1_1_01_reference.tif",
+    "source_orig_shape": [
+        4851,
+        104
+    ],
+    "source_orig_dtype": "float32",
+    "reference_orig_shape": [
+        3874,
+        3175
+    ],
+    "reference_orig_dtype": "float32",
+    "region_info": {
+        "source_original_size": [
+            104,
+            4851
+        ],
+        "reference_original_size": [
+            3175,
+            3874
+        ],
+        "source_prepared_size": [
+            104,
+            4851
+        ],
+        "reference_prepared_size": [
+            3175,
+            3874
+        ],
+        "scale_src": 1.0,
+        "scale_ref": 1.0
+    }
+}
